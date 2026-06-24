@@ -1,0 +1,25 @@
+{
+  "demo": false,
+  "_comment": "Copy this to config/copier.config.json and set demo=false. Adapter credentials are read from env vars or a secrets manager — never commit them. See README 'Going live'.",
+  "rules": [
+    {
+      "id": "mt5master->tradovate",
+      "enabled": true,
+      "sourceAccountId": "MT5-MASTER",
+      "destinationAccountId": "TRADOVATE-1",
+      "sizing": { "mode": "multiplier", "multiplier": 1 },
+      "symbolWhitelist": ["EURUSD", "ES"],
+      "maxQuantityPerTrade": 3,
+      "copyStops": true,
+      "reverse": false
+    },
+    {
+      "id": "mt5master->ninjatrader-hedge",
+      "enabled": false,
+      "sourceAccountId": "MT5-MASTER",
+      "destinationAccountId": "NT-SIM101",
+      "sizing": { "mode": "equity", "multiplier": 0.5 },
+      "reverse": true
+    }
+  ]
+}

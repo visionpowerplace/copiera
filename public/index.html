@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Copiera · Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #0d1014; --panel: #151a21; --panel-2: #1b222b; --border: #232c38;
+    --text: #e7ecf2; --muted: #8a97a8; --accent: #f0b429; --accent-dim: #6e561c;
+    --buy: #46c08a; --sell: #ec6a7e;
+    --display: "Space Grotesk", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: radial-gradient(1200px 600px at 80% -10%, #161d27 0%, transparent 60%), var(--bg);
+    color: var(--text); font-family: var(--display); -webkit-font-smoothing: antialiased;
+    padding: 22px clamp(16px, 4vw, 40px) 48px;
+  }
+  a { color: var(--accent); }
+
+  .bar { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding-bottom: 18px; border-bottom: 1px solid var(--border); margin-bottom: 22px; }
+  .brand { display: flex; align-items: baseline; gap: 12px; }
+  .brand h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; margin: 0; }
+  .brand .v { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .led { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .led.on { background: var(--buy); box-shadow: 0 0 12px var(--buy); }
+  .led.off { background: var(--sell); }
+  .runstate { font-family: var(--mono); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  .spacer { flex: 1; }
+  .stats { display: flex; gap: 22px; }
+  .stat { display: flex; flex-direction: column; gap: 2px; }
+  .stat .n { font-family: var(--mono); font-size: 20px; font-weight: 600; line-height: 1; }
+  .stat .l { font-size: 10px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+  .stat.placed .n { color: var(--buy); }
+  .stat.rejected .n { color: var(--sell); }
+  .stat.skipped .n { color: var(--accent); }
+
+  button { font-family: var(--display); font-weight: 600; font-size: 13px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); padding: 9px 18px; border-radius: 8px; cursor: pointer; transition: all .15s ease; }
+  button:hover { border-color: var(--accent-dim); }
+  button.primary { background: var(--accent); color: #1a1205; border-color: var(--accent); }
+  button.primary:hover { filter: brightness(1.08); }
+  button.danger { color: var(--sell); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .grid { display: grid; grid-template-columns: minmax(340px, 1fr) 1.25fr; gap: 22px; align-items: start; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 22px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+  .panel > h2 { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin: 0 0 14px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  .panel > h2 .meta { font-family: var(--mono); font-size: 11px; color: var(--muted); letter-spacing: 0; text-transform: none; }
+
+  /* flow */
+  #flow-svg { width: 100%; height: 230px; display: block; }
+  .node-box { fill: var(--panel-2); stroke: var(--border); }
+  .node-box.src { stroke: var(--accent-dim); }
+  .node-label { fill: var(--text); font-family: var(--mono); font-size: 12px; font-weight: 600; }
+  .node-sub { fill: var(--muted); font-family: var(--mono); font-size: 9px; }
+  .link-line { stroke: var(--border); stroke-width: 1.5; fill: none; }
+  .link-tag { fill: var(--muted); font-family: var(--mono); font-size: 9px; }
+  .spark { display: flex; align-items: flex-end; gap: 2px; height: 38px; margin-top: 14px; }
+  .spark .b { flex: 1; background: var(--accent-dim); border-radius: 1px 1px 0 0; min-height: 2px; transition: height .3s ease; }
+  .spark .b.hot { background: var(--accent); }
+  .spark-l { font-size: 10px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; margin-top: 8px; }
+
+  /* accounts */
+  .acct { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 13px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); margin-bottom: 10px; }
+  .acct:last-child { margin-bottom: 0; }
+  .acct .id { font-weight: 600; font-size: 14px; }
+  .acct .broker { font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .acct .eq { text-align: right; font-family: var(--mono); }
+  .acct .eq .amt { font-size: 14px; font-weight: 600; }
+  .acct .eq .cur { font-size: 10px; color: var(--muted); }
+  .role { font-family: var(--mono); font-size: 9px; padding: 2px 6px; border-radius: 4px; letter-spacing: 0.06em; margin-left: 6px; }
+  .role.src { background: rgba(240,180,41,.14); color: var(--accent); }
+  .role.dst { background: rgba(138,151,168,.14); color: var(--muted); }
+
+  /* tape */
+  .tape { height: 360px; overflow-y: auto; font-family: var(--mono); font-size: 12.5px; }
+  .tape::-webkit-scrollbar { width: 8px; } .tape::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  .row { display: grid; grid-template-columns: 72px 52px 1fr; gap: 10px; padding: 6px 4px; border-bottom: 1px solid #1a212a; align-items: baseline; }
+  .row .t { color: var(--muted); font-size: 11px; }
+  .row .tag { font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; }
+  .row.copy .tag { color: var(--buy); } .row.skip .tag { color: var(--accent); }
+  .row.reject .tag, .row.error .tag { color: var(--sell); } .row.info .tag { color: var(--muted); }
+  .row .msg { color: var(--text); white-space: pre-wrap; word-break: break-word; }
+  .row .msg .buy { color: var(--buy); } .row .msg .sell { color: var(--sell); }
+
+  /* positions */
+  .pos-empty { color: var(--muted); font-size: 13px; font-family: var(--mono); }
+  .pos { display: grid; grid-template-columns: 1fr auto auto auto; gap: 10px; align-items: baseline; padding: 8px 4px; border-bottom: 1px solid #1a212a; font-family: var(--mono); font-size: 12.5px; }
+  .pos .acct-n { color: var(--muted); }
+  .pos .sd { font-weight: 600; text-transform: uppercase; font-size: 11px; }
+  .pos .sd.buy { color: var(--buy); } .pos .sd.sell { color: var(--sell); }
+  .pos .px { color: var(--muted); }
+
+  .demo-note { font-size: 12px; color: var(--muted); margin-top: 14px; line-height: 1.5; }
+  .demo-note b { color: var(--accent); font-weight: 600; }
+  @media (prefers-reduced-motion: reduce) { .pulse-dot { display: none !important; } }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <div class="brand"><span class="led" id="led"></span><h1>Copiera</h1><span class="v">trade copier · v0.1</span></div>
+    <div class="runstate" id="runtext">connecting…</div>
+    <div class="spacer"></div>
+    <div class="stats">
+      <div class="stat"><span class="n" id="s-events">0</span><span class="l">Events</span></div>
+      <div class="stat placed"><span class="n" id="s-placed">0</span><span class="l">Copied</span></div>
+      <div class="stat skipped"><span class="n" id="s-skipped">0</span><span class="l">Skipped</span></div>
+      <div class="stat rejected"><span class="n" id="s-rejected">0</span><span class="l">Rejected</span></div>
+      <div class="stat"><span class="n" id="s-closes">0</span><span class="l">Closes</span></div>
+    </div>
+    <button class="primary" id="btn-toggle">Start copying</button>
+  </div>
+
+  <div class="grid">
+    <div class="col">
+      <div class="panel">
+        <h2>Copy flow <span class="meta" id="flow-meta"></span></h2>
+        <svg id="flow-svg" viewBox="0 0 420 230" preserveAspectRatio="xMidYMid meet"></svg>
+        <div class="spark" id="spark"></div>
+        <div class="spark-l">copies / interval · last 40</div>
+      </div>
+      <div class="panel">
+        <h2>Accounts</h2>
+        <div id="accounts"></div>
+      </div>
+    </div>
+
+    <div class="col">
+      <div class="panel">
+        <h2>Live copy tape</h2>
+        <div class="tape" id="tape"></div>
+        <div class="demo-note" id="demo-note"></div>
+      </div>
+      <div class="panel">
+        <h2>Open positions <span class="meta" id="pos-meta"></span></h2>
+        <div id="positions"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SVGNS = "http://www.w3.org/2000/svg";
+let running = false, lastPlaced = 0;
+let rulesById = {}, linkCoords = {};
+let sparkHist = [], lastPulseTs = 0, firstLogs = true;
+
+const fmtTime = (ts) => { const d = new Date(ts); return d.toLocaleTimeString([], {hour12:false}) + "." + String(d.getMilliseconds()).padStart(3,"0").slice(0,2); };
+const money = (n) => (n ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
+const esc = (s) => s.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const hl = (m) => m.replace(/\bbuy\b/g,'<span class="buy">buy</span>').replace(/\bsell\b/g,'<span class="sell">sell</span>');
+
+/* ---------- flow visualization ---------- */
+function buildFlow(snap) {
+  const svg = $("flow-svg");
+  svg.innerHTML = "";
+  rulesById = {}; linkCoords = {};
+  const active = snap.rules.filter(r => r.enabled);
+  active.forEach(r => rulesById[r.id] = r);
+
+  const sources = [...new Set(active.map(r => r.sourceAccountId))];
+  const dests = [...new Set(active.map(r => r.destinationAccountId))];
+  $("flow-meta").textContent = `${sources.length} source · ${dests.length} follower${dests.length===1?"":"s"}`;
+
+  const W = 420, H = 230, bw = 116, bh = 40;
+  const srcX = 14, dstX = W - bw - 14;
+  const srcY = (i, n) => (H/(n+1))*(i+1) - bh/2;
+  const dstY = (i, n) => (H/(n+1))*(i+1) - bh/2;
+
+  // links first (behind nodes)
+  active.forEach(r => {
+    const si = sources.indexOf(r.sourceAccountId), di = dests.indexOf(r.destinationAccountId);
+    const y1 = srcY(si, sources.length) + bh/2, y2 = dstY(di, dests.length) + bh/2;
+    const x1 = srcX + bw, x2 = dstX;
+    const path = document.createElementNS(SVGNS, "path");
+    const mx = (x1 + x2) / 2;
+    path.setAttribute("d", `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`);
+    path.setAttribute("class", "link-line");
+    svg.appendChild(path);
+    linkCoords[r.id] = { x1, y1, x2, y2 };
+    const tag = document.createElementNS(SVGNS, "text");
+    const size = r.sizing.mode === "multiplier" ? `${r.sizing.multiplier}x` : r.sizing.mode === "fixed" ? `fix ${r.sizing.fixedQuantity}` : `eq x${r.sizing.multiplier ?? 1}`;
+    tag.setAttribute("x", mx); tag.setAttribute("y", (y1+y2)/2 - 5); tag.setAttribute("text-anchor", "middle");
+    tag.setAttribute("class", "link-tag"); tag.textContent = size + (r.reverse ? " ⟲" : "");
+    svg.appendChild(tag);
+  });
+
+  const drawNode = (x, y, label, sub, isSrc) => {
+    const g = document.createElementNS(SVGNS, "g");
+    const rect = document.createElementNS(SVGNS, "rect");
+    rect.setAttribute("x", x); rect.setAttribute("y", y); rect.setAttribute("rx", 8);
+    rect.setAttribute("width", bw); rect.setAttribute("height", bh);
+    rect.setAttribute("class", "node-box" + (isSrc ? " src" : ""));
+    g.appendChild(rect);
+    const t1 = document.createElementNS(SVGNS, "text");
+    t1.setAttribute("x", x + 12); t1.setAttribute("y", y + 17); t1.setAttribute("class", "node-label");
+    t1.textContent = label.length > 13 ? label.slice(0,12)+"…" : label; g.appendChild(t1);
+    const t2 = document.createElementNS(SVGNS, "text");
+    t2.setAttribute("x", x + 12); t2.setAttribute("y", y + 30); t2.setAttribute("class", "node-sub");
+    t2.textContent = sub; g.appendChild(t2);
+    svg.appendChild(g);
+  };
+  sources.forEach((s, i) => drawNode(srcX, srcY(i, sources.length), s, "SOURCE", true));
+  dests.forEach((d, i) => drawNode(dstX, dstY(i, dests.length), d, "FOLLOWER", false));
+}
+
+function pulseLink(ruleId, side) {
+  const c = linkCoords[ruleId]; if (!c) return;
+  const svg = $("flow-svg");
+  const dot = document.createElementNS(SVGNS, "circle");
+  dot.setAttribute("r", 4); dot.setAttribute("class", "pulse-dot");
+  dot.setAttribute("fill", side === "sell" ? "var(--sell)" : "var(--buy)");
+  svg.appendChild(dot);
+  const mx = (c.x1 + c.x2) / 2;
+  const anim = dot.animate(
+    [
+      { offsetDistance: "0%" }, { offsetDistance: "100%" }
+    ],
+    { duration: 750, easing: "ease-in-out" }
+  );
+  // offset-path along the same bezier as the link
+  dot.style.offsetPath = `path('M ${c.x1} ${c.y1} C ${mx} ${c.y1}, ${mx} ${c.y2}, ${c.x2} ${c.y2}')`;
+  dot.style.offsetRotate = "0deg";
+  anim.onfinish = () => dot.remove();
+}
+
+/* ---------- renderers ---------- */
+function renderStatus(snap) {
+  running = snap.running;
+  $("led").className = "led " + (running ? "on" : "off");
+  $("runtext").textContent = running ? "copying live" : "stopped";
+  $("btn-toggle").textContent = running ? "Stop copying" : "Start copying";
+  $("btn-toggle").classList.toggle("danger", running);
+  $("btn-toggle").classList.toggle("primary", !running);
+  $("s-events").textContent = snap.stats.eventsReceived;
+  $("s-placed").textContent = snap.stats.ordersPlaced;
+  $("s-skipped").textContent = snap.stats.ordersSkipped;
+  $("s-rejected").textContent = snap.stats.ordersRejected;
+  $("s-closes").textContent = snap.stats.closesPropagated;
+
+  buildFlow(snap);
+  renderAccounts(snap);
+  renderPositions(snap);
+
+  // sparkline sample (copies since last status)
+  const delta = Math.max(0, snap.stats.ordersPlaced - lastPlaced);
+  lastPlaced = snap.stats.ordersPlaced;
+  sparkHist.push(delta); if (sparkHist.length > 40) sparkHist.shift();
+  renderSpark();
+}
+
+function renderAccounts(snap) {
+  const src = new Set(snap.rules.filter(r=>r.enabled).map(r=>r.sourceAccountId));
+  const dst = new Set(snap.rules.filter(r=>r.enabled).map(r=>r.destinationAccountId));
+  $("accounts").innerHTML = snap.accounts.map(a => {
+    const role = src.has(a.accountId) ? '<span class="role src">SOURCE</span>' : dst.has(a.accountId) ? '<span class="role dst">FOLLOWER</span>' : '';
+    return `<div class="acct"><span class="led ${a.connected?'on':'off'}"></span>
+      <div><div class="id">${a.accountId}${role}</div><div class="broker">${a.broker}</div></div>
+      <div class="eq"><div class="amt">${money(a.equity)}</div><div class="cur">${a.currency} equity</div></div></div>`;
+  }).join("");
+}
+
+function renderPositions(snap) {
+  const ps = (snap.positions || []).filter(p => p.quantity > 0);
+  $("pos-meta").textContent = ps.length ? `${ps.length} open` : "";
+  if (!ps.length) { $("positions").innerHTML = '<div class="pos-empty">No open positions. Start copying to see mirrored fills appear here.</div>'; return; }
+  $("positions").innerHTML = ps.map(p =>
+    `<div class="pos"><span class="acct-n">${p.accountId}</span>
+      <span class="sd ${p.side}">${p.side}</span>
+      <span>${p.quantity} ${p.symbol}</span>
+      <span class="px">@ ${Number(p.avgPrice).toFixed(p.avgPrice < 10 ? 5 : 2)}</span></div>`
+  ).join("");
+}
+
+function renderSpark() {
+  const max = Math.max(1, ...sparkHist);
+  $("spark").innerHTML = sparkHist.map(v =>
+    `<div class="b ${v >= max && v > 0 ? 'hot':''}" style="height:${Math.round((v/max)*100)}%"></div>`
+  ).join("");
+}
+
+const tagFor = (e) => {
+  if (e.scope === "copy") {
+    if (e.msg.startsWith("copied")) return ["copy","COPY"];
+    if (e.msg.startsWith("skip")) return ["skip","SKIP"];
+    if (e.msg.startsWith("closed")) return ["copy","CLOSE"];
+    return ["reject","REJECT"];
+  }
+  if (e.level === "error") return ["error","ERR"];
+  return ["info", e.scope.toUpperCase().slice(0,5)];
+};
+
+function renderLogs(entries) {
+  // newest first in the tape
+  $("tape").innerHTML = entries.slice().reverse().map(e => {
+    const [cls, tag] = tagFor(e);
+    return `<div class="row ${cls}"><span class="t">${fmtTime(e.ts)}</span><span class="tag">${tag}</span><span class="msg">${hl(esc(e.msg))}</span></div>`;
+  }).join("");
+
+  // fire flow pulses for new "copied" entries
+  if (firstLogs) { lastPulseTs = entries.length ? Math.max(...entries.map(e=>e.ts)) : 0; firstLogs = false; return; }
+  for (const e of entries) {
+    if (e.ts <= lastPulseTs) continue;
+    if (e.scope === "copy" && e.msg.startsWith("copied")) {
+      const m = e.msg.match(/copied \[(.+?)\]\s+(buy|sell)/);
+      if (m) pulseLink(m[1], m[2]);
+    }
+  }
+  lastPulseTs = entries.length ? Math.max(lastPulseTs, ...entries.map(e=>e.ts)) : lastPulseTs;
+}
+
+$("btn-toggle").onclick = () => fetch(running ? "/api/stop" : "/api/start", { method: "POST" });
+
+function connectWs() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onmessage = (ev) => { const { type, data } = JSON.parse(ev.data); if (type==="status") renderStatus(data); if (type==="logs") renderLogs(data); };
+  ws.onclose = () => setTimeout(connectWs, 2000);
+}
+connectWs();
+
+fetch("/healthz").then(r=>r.json()).then(() => {
+  $("demo-note").innerHTML = 'Running in <b>demo mode</b> with simulated accounts so you can watch the copy logic live. Wire real adapters (Tradovate, MT5, NinjaTrader) and a config file to go live — always test on a demo/paper account first.';
+}).catch(()=>{});
+</script>
+</body>
+</html>

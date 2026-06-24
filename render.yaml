@@ -1,0 +1,21 @@
+# Render Blueprint — deploys Copiera as a free web service.
+# Render auto-detects this file when you create a Blueprint from your repo.
+# Docs: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: copiera
+    runtime: node
+    plan: free
+    region: oregon            # pick the region closest to you
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Demo mode runs with simulated accounts (no credentials needed).
+      # When you wire real adapters, add their secrets here as env vars
+      # (mark them "sync: false" so they aren't stored in the repo).
+      - key: COPIER_CONFIG
+        value: ""             # empty => demo mode
