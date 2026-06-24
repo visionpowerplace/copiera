@@ -1,0 +1,9 @@
+{
+  "demo": false,
+  "_comment": "Live code path (factory + auth + connections) with simulated brokers — no credentials. Set COPIER_CONFIG=config/copier.config.simulated.json. Use the dashboard's 'Send test trade' button to drive the leader.",
+  "leader": "SIM-MASTER",
+  "accounts": [
+    { "id": "SIM-MASTER", "label": "Master (sim)", "adapter": "simulated", "config": { "startingBalance": 50000 } },
+    { "id": "SIM-FOLLOWER", "label": "Follower (sim)", "adapter": "simulated", "enabled": true, "sizing": { "mode": "multiplier", "multiplier": 2 }, "config": { "startingBalance": 100000, "latencyMs": 40 } }
+  ]
+}

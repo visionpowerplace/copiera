@@ -1,25 +1,44 @@
 {
   "demo": false,
-  "_comment": "Copy this to config/copier.config.json and set demo=false. Adapter credentials are read from env vars or a secrets manager — never commit them. See README 'Going live'.",
-  "rules": [
+  "_comment": "Copy to config/copier.config.json. NEVER put secrets here — use \"env:NAME\" and set NAME in your host environment (Render -> Environment). Pick ONE leader; every other enabled account becomes a follower. Start on Tradovate DEMO (live:false) with paper accounts.",
+
+  "leader": "TV-MASTER",
+
+  "accounts": [
     {
-      "id": "mt5master->tradovate",
-      "enabled": true,
-      "sourceAccountId": "MT5-MASTER",
-      "destinationAccountId": "TRADOVATE-1",
-      "sizing": { "mode": "multiplier", "multiplier": 1 },
-      "symbolWhitelist": ["EURUSD", "ES"],
-      "maxQuantityPerTrade": 3,
-      "copyStops": true,
-      "reverse": false
+      "id": "TV-MASTER",
+      "label": "Master (Tradovate demo)",
+      "adapter": "tradovate",
+      "symbols": [{ "canonical": "ES", "native": "ESU5" }],
+      "config": {
+        "live": false,
+        "accountSpec": "env:TV_MASTER_SPEC",
+        "accountIdNumeric": 0,
+        "credentials": {
+          "name": "env:TV_MASTER_NAME", "password": "env:TV_MASTER_PASSWORD",
+          "appId": "env:TV_APP_ID", "appVersion": "1.0", "cid": "env:TV_CID", "sec": "env:TV_SEC"
+        }
+      }
     },
     {
-      "id": "mt5master->ninjatrader-hedge",
-      "enabled": false,
-      "sourceAccountId": "MT5-MASTER",
-      "destinationAccountId": "NT-SIM101",
-      "sizing": { "mode": "equity", "multiplier": 0.5 },
-      "reverse": true
+      "id": "TV-FOLLOWER",
+      "label": "Follower (Tradovate demo)",
+      "adapter": "tradovate",
+      "symbols": [{ "canonical": "ES", "native": "ESU5" }],
+      "enabled": true,
+      "sizing": { "mode": "multiplier", "multiplier": 1 },
+      "maxQuantityPerTrade": 2,
+      "copyStops": true,
+      "reverse": false,
+      "config": {
+        "live": false,
+        "accountSpec": "env:TV_FOLLOWER_SPEC",
+        "accountIdNumeric": 0,
+        "credentials": {
+          "name": "env:TV_FOLLOWER_NAME", "password": "env:TV_FOLLOWER_PASSWORD",
+          "appId": "env:TV_APP_ID", "appVersion": "1.0", "cid": "env:TV_CID", "sec": "env:TV_SEC"
+        }
+      }
     }
   ]
 }

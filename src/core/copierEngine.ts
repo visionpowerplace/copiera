@@ -55,6 +55,9 @@ export class CopierEngine {
   };
 
   private running = false;
+  private reconcileTimer?: ReturnType<typeof setInterval>;
+  /** Follower-protection on/off and how often it sweeps (ms). */
+  followerProtection = { enabled: true, intervalMs: 5000 };
 
   registerAdapter(adapter: BrokerAdapter): void {
     this.adapters.set(adapter.accountId, adapter);
@@ -70,6 +73,13 @@ export class CopierEngine {
 
   getAdapter(accountId: string): BrokerAdapter | undefined {
     return this.adapters.get(accountId);
+  }
+
+  /** Remove an adapter from active routing (e.g. a disconnected account). */
+  unregisterAdapter(accountId: string): void {
+    this.adapters.delete(accountId);
+    this.accountCache.delete(accountId);
+    logger.info("engine", `unregistered adapter ${accountId}`);
   }
 
   listAdapters(): BrokerAdapter[] {
@@ -110,10 +120,21 @@ export class CopierEngine {
       }),
     );
     logger.info("engine", "copier started");
+
+    if (this.followerProtection.enabled && !this.reconcileTimer) {
+      this.reconcileTimer = setInterval(() => {
+        if (this.running) void this.reconcileFollowers();
+      }, this.followerProtection.intervalMs);
+      this.reconcileTimer.unref?.();
+    }
   }
 
   async stop(): Promise<void> {
     this.running = false;
+    if (this.reconcileTimer) {
+      clearInterval(this.reconcileTimer);
+      this.reconcileTimer = undefined;
+    }
     logger.info("engine", "copier stopped (adapters remain connected)");
   }
 
@@ -258,6 +279,64 @@ export class CopierEngine {
     );
 
     this.links.delete(event.sourceRef);
+  }
+
+  /**
+   * Panic button: close every follower position we currently track, across all
+   * destinations. Returns the number of close attempts issued. Mirrors
+   * Tradesyncer's "Flatten Group".
+   */
+  async flattenAllFollowers(): Promise<number> {
+    let count = 0;
+    for (const [sourceRef, records] of this.links) {
+      for (const rec of records) {
+        const dest = this.adapters.get(rec.destinationAccountId);
+        if (!dest) continue;
+        try {
+          await dest.closeBySourceRef(sourceRef);
+          count++;
+        } catch (err) {
+          logger.error("copy", `flatten failed -> ${rec.destinationAccountId}`, String(err));
+        }
+      }
+    }
+    this.links.clear();
+    logger.warn("engine", `flatten-all issued ${count} close(s)`);
+    return count;
+  }
+
+  /**
+   * Follower protection: close any follower position whose originating source
+   * position is no longer tracked as open (e.g. the leader went flat but a
+   * close didn't propagate due to a reject/latency). Keeps followers aligned
+   * to the leader. Runs on a timer while the copier is active.
+   */
+  async reconcileFollowers(): Promise<number> {
+    const followerIds = new Set(this.rules.filter((r) => r.enabled).map((r) => r.destinationAccountId));
+    const openRefs = new Set(this.links.keys());
+    let closed = 0;
+    for (const id of followerIds) {
+      const adapter = this.adapters.get(id);
+      if (!adapter) continue;
+      let positions;
+      try {
+        positions = await adapter.getPositions();
+      } catch {
+        continue;
+      }
+      for (const pos of positions) {
+        if (pos.sourceRef && !openRefs.has(pos.sourceRef)) {
+          try {
+            await adapter.closeBySourceRef(pos.sourceRef);
+            closed++;
+            logger.warn("copy", `follower-protection closed orphan ${pos.sourceRef} on ${id}`);
+          } catch (err) {
+            logger.error("copy", `follower-protection close failed on ${id}`, String(err));
+          }
+        }
+      }
+    }
+    return closed;
   }
 
   /** Snapshot for the dashboard. */

@@ -73,6 +73,21 @@
   .acct:last-child { margin-bottom: 0; }
   .acct .id { font-weight: 600; font-size: 14px; }
   .acct .broker { font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+
+  /* connection controls */
+  .acct.conn { grid-template-columns: auto 1fr auto auto; }
+  .conn-ctl { display: flex; align-items: center; gap: 8px; }
+  .ctl-note { font-family: var(--mono); font-size: 10px; color: var(--muted); }
+  .tgl { font-family: var(--mono); font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 4px; cursor: pointer; }
+  .tgl input { accent-color: var(--accent); }
+  .mult { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .mult input { width: 46px; background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 5px; padding: 3px 5px; font-family: var(--mono); font-size: 12px; }
+  button.mini { font-size: 11px; padding: 4px 9px; border-radius: 6px; }
+  button.mini.x { color: var(--sell); padding: 4px 8px; }
+  h2 button.mini { float: right; }
+  .add-form { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin-bottom: 12px; border: 1px dashed var(--border); border-radius: 10px; background: var(--panel-2); }
+  .add-form input, .add-form select { background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 7px 9px; font-family: var(--mono); font-size: 12px; }
+  .af-note { font-size: 11px; color: var(--accent); line-height: 1.4; }
   .acct .eq { text-align: right; font-family: var(--mono); }
   .acct .eq .amt { font-size: 14px; font-weight: 600; }
   .acct .eq .cur { font-size: 10px; color: var(--muted); }
@@ -116,6 +131,8 @@
       <div class="stat rejected"><span class="n" id="s-rejected">0</span><span class="l">Rejected</span></div>
       <div class="stat"><span class="n" id="s-closes">0</span><span class="l">Closes</span></div>
     </div>
+    <button id="btn-test">Send test trade</button>
+    <button class="danger" id="btn-flatten">Flatten all</button>
     <button class="primary" id="btn-toggle">Start copying</button>
   </div>
 
@@ -128,8 +145,21 @@
         <div class="spark-l">copies / interval · last 40</div>
       </div>
       <div class="panel">
-        <h2>Accounts</h2>
-        <div id="accounts"></div>
+        <h2>Connections <button class="mini" id="btn-add-toggle">+ Add</button></h2>
+        <div id="add-form" class="add-form" hidden>
+          <input id="af-id" placeholder="Account ID (e.g. TV-MASTER)" />
+          <input id="af-label" placeholder="Label (optional)" />
+          <select id="af-broker">
+            <option value="simulated">simulated (test)</option>
+            <option value="tradovate">tradovate</option>
+            <option value="mt5">mt5</option>
+            <option value="ninjatrader">ninjatrader</option>
+          </select>
+          <input id="af-bal" type="number" placeholder="Starting balance (sim)" value="50000" />
+          <div id="af-realnote" class="af-note" hidden>Real brokers connect via credentials in your config/env — add the account there, not in this form. This form adds simulated accounts for testing the model.</div>
+          <button class="primary" id="af-add">Add connection</button>
+        </div>
+        <div id="connections"></div>
       </div>
     </div>
 
@@ -247,7 +277,7 @@ function renderStatus(snap) {
   $("s-closes").textContent = snap.stats.closesPropagated;
 
   buildFlow(snap);
-  renderAccounts(snap);
+  renderConnections(snap);
   renderPositions(snap);
 
   // sparkline sample (copies since last status)
@@ -257,16 +287,42 @@ function renderStatus(snap) {
   renderSpark();
 }
 
-function renderAccounts(snap) {
-  const src = new Set(snap.rules.filter(r=>r.enabled).map(r=>r.sourceAccountId));
-  const dst = new Set(snap.rules.filter(r=>r.enabled).map(r=>r.destinationAccountId));
-  $("accounts").innerHTML = snap.accounts.map(a => {
-    const role = src.has(a.accountId) ? '<span class="role src">SOURCE</span>' : dst.has(a.accountId) ? '<span class="role dst">FOLLOWER</span>' : '';
-    return `<div class="acct"><span class="led ${a.connected?'on':'off'}"></span>
-      <div><div class="id">${a.accountId}${role}</div><div class="broker">${a.broker}</div></div>
-      <div class="eq"><div class="amt">${money(a.equity)}</div><div class="cur">${a.currency} equity</div></div></div>`;
-  }).join("");
+function sizingLabel(s) {
+  if (!s) return "";
+  return s.mode === "multiplier" ? `${s.multiplier ?? 1}×` : s.mode === "fixed" ? `fixed ${s.fixedQuantity}` : `equity ×${s.multiplier ?? 1}`;
 }
+
+function renderConnections(snap) {
+  const conn = snap.connections || { leader: null, accounts: [] };
+  const eqById = Object.fromEntries((snap.accounts || []).map(a => [a.accountId, a]));
+  $("connections").innerHTML = conn.accounts.map(a => {
+    const acc = eqById[a.id] || {};
+    const isLeader = a.role === "leader";
+    const role = isLeader ? '<span class="role src">LEADER</span>' : '<span class="role dst">FOLLOWER</span>';
+    const eq = acc.equity != null ? `${money(acc.equity)} ${acc.currency || ''}` : '';
+    const controls = isLeader
+      ? `<span class="ctl-note">initiates trades</span>`
+      : `<label class="tgl"><input type="checkbox" ${a.enabled ? 'checked' : ''} onchange="setEnabled('${a.id}', this.checked)"> copy</label>
+         <span class="mult">×<input type="number" step="0.1" min="0" value="${a.sizing?.multiplier ?? 1}" onchange="setMult('${a.id}', this.value)" ${a.sizing?.mode!=='multiplier'?'disabled title=\"sizing set in config\"':''}></span>
+         <button class="mini" onclick="makeLeader('${a.id}')">Set leader</button>`;
+    return `<div class="acct conn">
+      <span class="led ${a.connected ? 'on' : 'off'}"></span>
+      <div class="meta"><div class="id">${a.label || a.id} ${role}</div>
+        <div class="broker">${a.adapter}${eq ? ' · ' + eq : ''}${isLeader ? '' : ' · ' + sizingLabel(a.sizing)}</div></div>
+      <div class="conn-ctl">${controls}</div>
+      ${isLeader ? '' : `<button class="mini x" title="remove" onclick="removeConn('${a.id}')">×</button>`}
+    </div>`;
+  }).join("") || '<div class="pos-empty">No connections yet. Add one to begin.</div>';
+}
+
+async function api(method, path, body) {
+  const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  return r.json().catch(() => ({}));
+}
+window.makeLeader = (id) => api('POST', `/api/connections/${id}/leader`);
+window.removeConn = (id) => api('DELETE', `/api/connections/${id}`);
+window.setEnabled = (id, enabled) => api('PATCH', `/api/connections/${id}`, { enabled });
+window.setMult = (id, v) => api('PATCH', `/api/connections/${id}`, { sizing: { mode: 'multiplier', multiplier: Number(v) } });
 
 function renderPositions(snap) {
   const ps = (snap.positions || []).filter(p => p.quantity > 0);
@@ -318,6 +374,25 @@ function renderLogs(entries) {
 }
 
 $("btn-toggle").onclick = () => fetch(running ? "/api/stop" : "/api/start", { method: "POST" });
+$("btn-test").onclick = () => api('POST', '/api/test-fill');
+$("btn-flatten").onclick = () => { if (confirm('Flatten ALL follower positions now?')) api('POST', '/api/flatten'); };
+$("btn-add-toggle").onclick = () => { const f = $("add-form"); f.hidden = !f.hidden; };
+$("af-broker").onchange = (e) => {
+  const sim = e.target.value === 'simulated';
+  $("af-bal").hidden = !sim;
+  $("af-realnote").hidden = sim;
+};
+$("af-add").onclick = async () => {
+  const id = $("af-id").value.trim();
+  if (!id) { $("af-id").focus(); return; }
+  const broker = $("af-broker").value;
+  const body = { id, label: $("af-label").value.trim() || id, adapter: broker,
+    sizing: { mode: 'multiplier', multiplier: 1 }, enabled: true };
+  if (broker === 'simulated') body.config = { startingBalance: Number($("af-bal").value) || 50000 };
+  const res = await api('POST', '/api/connections', body);
+  if (res.error) { alert('Could not add: ' + res.error); return; }
+  $("af-id").value = ''; $("af-label").value = ''; $("add-form").hidden = true;
+};
 
 function connectWs() {
   const proto = location.protocol === "https:" ? "wss" : "ws";

@@ -1,14 +1,18 @@
 import { readFileSync, existsSync } from "node:fs";
-import { CopierEngine } from "../core/copierEngine.js";
+import type { CopierEngine } from "../core/copierEngine.js";
 import { SimulatedBroker } from "../adapters/simulatedBroker.js";
-import { SymbolMap } from "../core/symbolMap.js";
-import type { CopyRule } from "../core/types.js";
+import { ConnectionManager } from "./connectionManager.js";
+import type { AccountDef, ChildSettings } from "./connectionManager.js";
 import { logger } from "../core/logger.js";
+
+/** A config account = adapter definition + optional follower settings + label. */
+export type AccountConfig = AccountDef & Partial<ChildSettings> & { label?: string };
 
 export interface AppConfig {
   port: number;
   demo: boolean;
-  rules: CopyRule[];
+  leader?: string;
+  accounts: AccountConfig[];
 }
 
 export function loadConfig(): AppConfig {
@@ -16,50 +20,43 @@ export function loadConfig(): AppConfig {
   const port = Number(process.env.PORT ?? 8080);
   if (existsSync(path)) {
     const parsed = JSON.parse(readFileSync(path, "utf8"));
-    logger.info("config", `loaded ${path}`);
-    return { port, demo: parsed.demo ?? false, rules: parsed.rules ?? [] };
+    const demo = parsed.demo ?? false;
+    logger.info(
+      "config",
+      `loaded ${path} (${demo ? "demo" : "LIVE"} mode, ${(parsed.accounts ?? []).length} account(s), leader=${parsed.leader ?? "—"})`,
+    );
+    return { port, demo, leader: parsed.leader, accounts: parsed.accounts ?? [] };
   }
   logger.info("config", "no config file found — starting in DEMO mode");
-  return { port, demo: true, rules: [] };
+  return { port, demo: true, accounts: [] };
 }
 
 /**
- * Demo mode wires three simulated accounts and two copy rules so the dashboard
- * is alive the instant you open it — no broker credentials required. A
- * background "trader" fires sample fills on the master account.
+ * Demo mode wires three simulated accounts via the ConnectionManager (MASTER is
+ * the leader), so the new Connections UI is populated and a background "trader"
+ * fires sample fills on the leader.
  */
-export function bootstrapDemo(engine: CopierEngine): void {
-  const fx = new SymbolMap([{ canonical: "EURUSD", native: "EURUSD" }]);
+export function bootstrapDemo(cm: ConnectionManager, engine: CopierEngine): void {
+  const fx = [{ canonical: "EURUSD", native: "EURUSD" }];
 
-  const master = new SimulatedBroker({ accountId: "MASTER", startingBalance: 50_000, symbols: fx });
-  const followerA = new SimulatedBroker({ accountId: "FOLLOWER-A", startingBalance: 100_000, latencyMs: 40, symbols: fx });
-  const followerB = new SimulatedBroker({ accountId: "FOLLOWER-B", startingBalance: 25_000, latencyMs: 40, rejectRate: 0.05, symbols: fx });
+  cm.add(ConnectionManager.fromConfig({
+    id: "MASTER", adapter: "simulated", label: "Master (sim)", symbols: fx,
+    config: { startingBalance: 50_000 },
+  }));
+  cm.add(ConnectionManager.fromConfig({
+    id: "FOLLOWER-A", adapter: "simulated", label: "Follower A (sim)", symbols: fx,
+    config: { startingBalance: 100_000, latencyMs: 40 },
+    enabled: true, sizing: { mode: "multiplier", multiplier: 2 }, copyStops: true,
+  }));
+  cm.add(ConnectionManager.fromConfig({
+    id: "FOLLOWER-B", adapter: "simulated", label: "Follower B (sim)", symbols: fx,
+    config: { startingBalance: 25_000, latencyMs: 40, rejectRate: 0.05 },
+    enabled: true, sizing: { mode: "equity", multiplier: 1 }, maxQuantityPerTrade: 5,
+  }));
+  cm.setLeader("MASTER");
 
-  engine.registerAdapter(master);
-  engine.registerAdapter(followerA);
-  engine.registerAdapter(followerB);
-
-  const rules: CopyRule[] = [
-    {
-      id: "master->A-2x",
-      enabled: true,
-      sourceAccountId: "MASTER",
-      destinationAccountId: "FOLLOWER-A",
-      sizing: { mode: "multiplier", multiplier: 2 },
-      copyStops: true,
-    },
-    {
-      id: "master->B-equity",
-      enabled: true,
-      sourceAccountId: "MASTER",
-      destinationAccountId: "FOLLOWER-B",
-      sizing: { mode: "equity", multiplier: 1 },
-      maxQuantityPerTrade: 5,
-    },
-  ];
-  engine.setRules(rules);
-
-  // Background trader: open and later close positions on MASTER.
+  // Background trader: open and later close positions on the leader.
+  const master = engine.getAdapter("MASTER") as SimulatedBroker;
   const openRefs: { ref: string; side: "buy" | "sell"; qty: number }[] = [];
   setInterval(() => {
     if (!engine.isRunning()) return;
@@ -74,5 +71,5 @@ export function bootstrapDemo(engine: CopierEngine): void {
     }
   }, 4000);
 
-  logger.info("config", "demo mode ready: MASTER -> FOLLOWER-A (2x), FOLLOWER-B (equity)");
+  logger.info("config", "demo ready: MASTER (leader) -> FOLLOWER-A (2x), FOLLOWER-B (equity)");
 }

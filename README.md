@@ -69,6 +69,30 @@ meaningful sample of trades. Start with tiny size and `maxQuantityPerTrade` caps
 | Server | `src/server/app.ts` | Express REST + WebSocket + static dashboard |
 | Dashboard | `public/index.html` | Live control panel |
 
+## Connections & the leader/follower model
+
+Copiera is account-centric, like the copiers you've used. You **add accounts
+(connections)**, pick **one leader**, and every other enabled account becomes a
+**follower** that mirrors the leader. Changing the leader or a follower's ratio
+instantly re-derives the underlying copy rules — you never hand-write rules.
+
+From the dashboard you can:
+- **+ Add** a connection (simulated accounts directly; real brokers via config/env).
+- **Set leader** on any account — its fills drive everyone else.
+- Toggle **copy** on/off per follower and set each follower's **× ratio**.
+- **Send test trade** — fires a fill on a simulated leader so you can watch the
+  fan-out without a broker.
+- **Flatten all** — the panic button; closes every follower position at once.
+
+**Follower protection** runs while copying is active: every few seconds it checks
+each follower and closes any position left open when the leader is already flat
+(e.g. a close that didn't propagate due to a reject/latency), keeping followers
+aligned to the leader.
+
+Config-file equivalent (for live/hosted use): set `"leader"` and give each
+account optional `enabled`, `sizing`, `reverse`, `maxQuantityPerTrade`, and
+`copyStops`. See `config/copier.config.example.json`.
+
 ## Sizing modes (per copy rule)
 
 - **multiplier** — `destinationQty = sourceQty × multiplier`

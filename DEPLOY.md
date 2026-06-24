@@ -89,20 +89,53 @@ docker run -p 8080:8080 trade-copier
 
 ---
 
-## Going live with real brokers (later)
+## Switching from demo to live
 
-Demo mode needs nothing. To trade real accounts:
+Demo mode needs nothing. Going live is four moves. **Use broker DEMO/paper
+accounts for the first run — never a funded account.**
 
-1. Set `COPIER_CONFIG` to point at your `config/copier.config.json` (or leave the
-   env var empty to stay in demo mode).
-2. Put broker credentials in the host's **environment variables / secrets**, never
-   in the repo. On Render: Service → **Environment** → add each secret.
-3. Complete the relevant adapter (`src/adapters/*Adapter.ts` headers say exactly
-   what to wire) and point rules at **demo/paper** destination accounts first.
-4. **Add authentication in front of the dashboard and API** before any real
-   account is connected — this build intentionally ships without a login so the
-   demo is friction-free, which is not safe for a live, internet-exposed copier.
+### 1. Turn on authentication (do this first)
+On Render → your service → **Environment**, add:
+- `COPIERA_USER` = a username you choose
+- `COPIERA_PASS` = a strong password you choose
 
-A copier multiplies every mistake across accounts. Keep `maxQuantityPerTrade`
-caps tight and watch it on paper accounts for a meaningful sample before risking
-capital.
+The dashboard, API, and live feed now require that login. (Without these two
+vars the app stays open — fine for demo, unsafe once a real account is attached.)
+
+### 2. Declare your accounts in config
+Copy `config/copier.config.example.json` to `config/copier.config.json`, set
+`"demo": false`, and list your accounts and rules. **Secrets never go in this
+file** — write `"env:NAME"` and set `NAME` in Render → Environment. The example
+file is a ready-made two-account Tradovate template on its demo environment
+(`"live": false`).
+
+Then add an env var so the app loads it:
+- `COPIER_CONFIG` = `config/copier.config.json`
+
+For Tradovate you'd set these secrets in Render (matching the example file):
+`TV_APP_ID`, `TV_CID`, `TV_SEC`, `TV_MASTER_NAME`, `TV_MASTER_PASSWORD`,
+`TV_MASTER_SPEC`, `TV_FOLLOWER_NAME`, `TV_FOLLOWER_PASSWORD`, `TV_FOLLOWER_SPEC`.
+
+### 3. Finish the broker adapter
+The engine, sizing, routing, config, and auth are done and tested. The remaining
+broker-specific step is the adapter's **fill capture** (turning the broker's
+live order/fill stream into copy events) — each `src/adapters/*Adapter.ts` header
+says exactly what to complete. This can only be verified against the broker's own
+demo servers with your credentials, so it's the one piece that gets finished on
+your deploy, not in advance. Start with **Tradovate** (cloud-native, closest to
+done). Want to pair on it? Spin up a Tradovate demo account + API app, and share
+the (sanitised) fill payloads/errors you see — that's enough to finish it.
+
+### 4. Prove it on paper, then scale up slowly
+- Keep `maxQuantityPerTrade` tiny (1–2 contracts) on every rule.
+- Watch a meaningful number of opens/closes replicate correctly on paper accounts.
+- Only then consider real capital, and even then start at minimum size.
+
+> Want to test the live code path *without* any broker yet? Set
+> `COPIER_CONFIG=config/copier.config.simulated.json` — it runs the real
+> factory/auth/config path with simulated brokers, so you can confirm the
+> plumbing before credentials are involved.
+
+A copier multiplies every mistake across accounts. There's no undo on a filled
+order — that's why paper-first and tight caps aren't optional.
+
